@@ -279,6 +279,21 @@ html.sheet-open .undo.added { display: none; }
 .toast.err { background: var(--warn); color: #fff; }
 html.sheet-open .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .loading { color: var(--ink-3); text-align: center; padding: 40px; }
+.nut-body { padding: 14px; }
+.nut-miss { background: var(--gold-soft); color: var(--gold); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px; }
+.nut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; }
+.nut-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.nut-grid .wide { grid-column: 1 / -1; }
+.nut-days { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.nut-grid label.nut-day { flex-direction: row; align-items: center; gap: 4px; font-size: 13px; color: var(--ink); font-weight: 400; }
+.nut-sub { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.nut-sub-h { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+.nut-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nut-hist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.nut-con { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
+.nut-con-t { flex: 1; overflow-wrap: anywhere; }
+.nut-x { border: 0; background: none; color: var(--ink-3); padding: 0 4px; font-size: 12px; cursor: pointer; }
+.nut-x:hover { color: var(--warn); }
 </style>
 </head>
 <body>
@@ -336,7 +351,7 @@ function recurText(unit, n) {
 const RECUR_PRESETS = [["d1", "day", 1], ["w1", "week", 1], ["w2", "week", 2], ["m1", "month", 1], ["y1", "year", 1]];
 
 async function api(path, opts = {}) {
-  const r = await fetch(API + path, {
+  const r = await fetch((opts.base ?? API) + path, {
     method: opts.method ?? "GET",
     headers: { "content-type": "application/json", ...(state.token ? { authorization: "Bearer " + state.token } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -392,7 +407,7 @@ async function logout(silent = false) {
 
 // ---------- головний екран ----------
 const VIEWS = [["today", "Сьогодні"], ["my", "Мої задачі"], ["family", "Сімейні"], ["done", "Готово"], ["search", "Пошук"]];
-const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
+const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "nutrition" ? "Харчування · профілі" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
 
 function renderShell() {
   const t = state.today;
@@ -467,7 +482,7 @@ function renderTabs() {
   $("#navbar").classList.toggle("hidden", home);
   $("#navTitle").textContent = viewTitle(state.view);
   $("#navSettings").classList.toggle("hidden", !(isList || state.view === "topic"));
-  const noQuick = isList || ["settings", "search", "done"].includes(state.view);
+  const noQuick = isList || ["settings", "search", "done", "nutrition"].includes(state.view);
   $("#quick").classList.toggle("hidden", noQuick);
   $("#hint").classList.toggle("hidden", noQuick);
   if (!noQuick) { const c = quickCtx(); $("#quickInput").placeholder = c.ph; $("#hint").textContent = c.hint; }
@@ -495,6 +510,7 @@ async function loadList() {
   if (view === "settings") return renderSettings();
   if (view === "search") return renderSearch();
   if (view === "topic") return loadTopicView();
+  if (view === "nutrition") return loadNutrition();
   try {
     const d = await api("/tasks?view=" + view);
     if (view !== state.view) return;
@@ -691,6 +707,8 @@ function renderHome() {
       ${topics.map((x) => tile("tpc", TOPIC_ICON[x.visibility], x.title, x.open_count || null, x.open_count ? `${x.open_count} ${plural(x.open_count, "відкрита", "відкриті", "відкритих")}` : "немає відкритих", `data-topic="${x.id}"`)).join("")}
       <button class="tile add" data-new="tasks">＋ Новий топік</button>
     </div>
+    ${state.me.role === "admin" ? `<div class="home-h">Харчування</div>
+    <div class="tiles">${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}</div>` : ""}
     `;
   $("#list").onclick = (e) => {
     const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
@@ -902,6 +920,132 @@ function renderSearchResults() {
   const open = items.filter((x) => x.status === "open"), done = items.filter((x) => x.status === "done");
   box.innerHTML = section("Відкриті", open) + section("Виконані", done, { done: true })
     || `<div class="empty" style="padding:28px 16px"><div class="big">🤷</div>Нічого не знайдено.</div>`;
+}
+
+// ---------- харчування (лише адміни) ----------
+const NAPI = "https://fciaawuxdyeqhnbqhljs.supabase.co/functions/v1/togetherly-nutrition";
+const napi = (path, opts = {}) => api(path, { ...opts, base: NAPI });
+const N_ACT = [["sedentary", "Сидячий спосіб життя"], ["light", "Легка активність (1–3 тренування на тиждень)"], ["moderate", "Помірна (3–5 тренувань)"], ["high", "Висока (6–7 тренувань)"], ["very_high", "Дуже висока (спорт двічі на день)"]];
+const N_GOAL_ADULT = [["keep", "Збалансоване харчування, тримати вагу"], ["lose", "Поступово зменшити вагу"], ["gain", "Набрати вагу"]];
+const N_GOAL_CHILD = [["keep", "Ріст і розвиток за віком"], ["gain", "Потрібно набирати вагу"]];
+const N_KIND = [["preparation", "Їсть лише так"], ["exclude", "Не їсть"], ["prefer", "Любить"], ["other", "Інше"]];
+const N_WD = ["пн", "вт", "ср", "чт", "пт"];
+
+function ageText(bd) {
+  if (!bd) return "";
+  const t = state.today, y = +t.slice(0, 4) - +bd.slice(0, 4) - (t.slice(5) < bd.slice(5) ? 1 : 0);
+  if (y >= 3) return `${y} ${plural(y, "рік", "роки", "років")}`;
+  const mo = (+t.slice(0, 4) - +bd.slice(0, 4)) * 12 + (+t.slice(5, 7) - +bd.slice(5, 7)) - (+t.slice(8) < +bd.slice(8) ? 1 : 0);
+  return `${mo} міс.`;
+}
+function nMissing(p) {
+  const m = [];
+  if (!p.sex) m.push("стать");
+  if (!p.birth_date) m.push("дата народження");
+  if (!p.height_cm) m.push("зріст");
+  if (!p.weights.length) m.push("вага");
+  if (!p.activity_level) m.push("активність");
+  if (!p.goal) m.push("мета");
+  return m;
+}
+const nOpts = (list, v, empty = "— не вказано —") => `<option value="">${empty}</option>` + list.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${h(l)}</option>`).join("");
+
+async function loadNutrition() {
+  try {
+    const r = await napi("/profiles");
+    if (state.view !== "nutrition") return;
+    state.nutrition = r.profiles; renderNutrition();
+  } catch (e) { $("#list").innerHTML = `<div class="hint" style="margin:8px 4px">${h(e.message)}</div>`; }
+}
+
+function nPersonCard(p) {
+  const child = p.mode === "child", miss = nMissing(p), w = p.weights[0];
+  const bmi = !child && w && p.height_cm ? (w.weight_kg / (p.height_cm / 100) ** 2).toFixed(1) : null;
+  const goals = child ? N_GOAL_CHILD : N_GOAL_ADULT;
+  return `<div class="section nut-card" data-pid="${p.id}">
+    <h3>${h(p.name)} <span class="chip">${p.role === "admin" ? "адмін" : child ? "дитина" : "дорослий"}</span>${p.has_telegram ? "" : `<span class="chip">без Telegram</span>`}${p.birth_date ? `<span class="chip">${ageText(p.birth_date)}</span>` : ""}</h3>
+    <div class="list nut-body">
+      ${miss.length ? `<div class="nut-miss">Бракує: ${miss.join(", ")}</div>` : ""}
+      <form class="nut-grid" data-form="profile" autocomplete="off">
+        <label>Ім'я<input class="input" name="name" value="${h(p.name)}" maxlength="40"></label>
+        <label>Стать<select class="input" name="sex">${nOpts([["female", "жіноча"], ["male", "чоловіча"]], p.sex)}</select></label>
+        <label>Дата народження<input class="input" type="date" name="birth_date" value="${p.birth_date ?? ""}" max="${state.today}"></label>
+        <label>Зріст, см<input class="input" name="height_cm" inputmode="decimal" value="${p.height_cm ?? ""}" placeholder="напр. 152"></label>
+        <label class="wide">Активність<select class="input" name="activity_level">${nOpts(N_ACT, p.activity_level)}</select></label>
+        <label class="wide">Мета<select class="input" name="goal">${nOpts(goals, p.goal)}</select></label>
+        <div class="wide nut-days"><span>Обідає в шкільній їдальні:</span>${N_WD.map((d, i) => `<label class="nut-day"><input type="checkbox" name="cd" value="${i + 1}" ${p.comedor_weekdays.includes(i + 1) ? "checked" : ""}> ${d}</label>`).join("")}</div>
+        <div class="wide"><button class="btn" type="submit">Зберегти профіль</button></div>
+      </form>
+      <div class="nut-sub">
+        <div class="nut-sub-h">Вага${w ? `: <b>${w.weight_kg} кг</b> · ${fmtDate(w.measured_on)}${bmi ? ` · ІМТ ${bmi}` : ""}` : ""}</div>
+        <form class="nut-inline" data-form="weight" autocomplete="off">
+          <input class="input" name="weight_kg" inputmode="decimal" placeholder="кг" style="width:90px">
+          <input class="input" type="date" name="measured_on" value="${state.today}" max="${state.today}">
+          <button class="mini" type="submit">Додати</button>
+        </form>
+        ${p.weights.length ? `<div class="nut-hist">${p.weights.slice(0, 8).map((x) => `<span class="chip">${fmtDate(x.measured_on)} · ${x.weight_kg} кг <button class="nut-x" data-delw="${x.id}" title="Видалити">✕</button></span>`).join("")}</div>` : ""}
+      </div>
+      <div class="nut-sub">
+        <div class="nut-sub-h">Особливості харчування</div>
+        ${p.constraints.map((c) => `<div class="nut-con"><span class="chip">${h(N_KIND.find(([k]) => k === c.kind)?.[1] ?? c.kind)}</span><span class="nut-con-t">${h(c.text)}</span><button class="nut-x" data-delc="${c.id}" title="Видалити">✕</button></div>`).join("")}
+        <form class="nut-inline" data-form="constraint" autocomplete="off">
+          <select class="input" name="kind">${N_KIND.map(([k, l]) => `<option value="${k}">${h(l)}</option>`).join("")}</select>
+          <input class="input" name="text" maxlength="300" placeholder="напр. рибу лише запечену" style="flex:1">
+          <button class="mini" type="submit">Додати</button>
+        </form>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderNutrition() {
+  const list = state.nutrition ?? [];
+  const missN = list.filter((p) => p.is_active && nMissing(p).length).length;
+  $("#list").innerHTML = `
+    <div class="hint" style="margin:0 4px 16px">Ці дані потрібні, щоб розрахувати норми й складати план харчування. Бачать і змінюють їх лише адміни; діти не бачать ні ваги, ні цифр. ${missN ? `Не заповнено профілів: <b>${missN}</b>.` : "Усі профілі заповнені."}</div>
+    ${list.filter((p) => p.is_active).map(nPersonCard).join("")}
+    <div class="section"><h3>Додати члена сім'ї без Telegram</h3>
+      <form class="list nut-body nut-inline" data-form="new" autocomplete="off">
+        <input class="input" name="name" maxlength="40" placeholder="Ім'я" style="flex:1">
+        <select class="input" name="mode"><option value="child">дитина</option><option value="adult">дорослий</option></select>
+        <select class="input" name="sex">${nOpts([["female", "жіноча"], ["male", "чоловіча"]], null, "стать")}</select>
+        <button class="mini" type="submit">Додати</button>
+      </form>
+    </div>`;
+  const done = (r, msg) => { state.nutrition = r.profiles; renderNutrition(); toast(msg); };
+  const call = async (path, method, body, msg, btn) => {
+    if (btn) btn.disabled = true;
+    try { done(await napi(path, { method, body }), msg); } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
+  };
+  $("#list").querySelectorAll("form[data-form]").forEach((f) => f.onsubmit = (e) => {
+    e.preventDefault();
+    const pid = f.closest("[data-pid]")?.dataset.pid, el = f.elements, btn = f.querySelector("button[type=submit]");
+    if (f.dataset.form === "profile") {
+      return call("/profiles/" + pid, "PATCH", {
+        name: el.name.value, sex: el.sex.value || null, birth_date: el.birth_date.value || null,
+        height_cm: el.height_cm.value.trim() || null, activity_level: el.activity_level.value || null, goal: el.goal.value || null,
+        comedor_weekdays: [...f.querySelectorAll("input[name=cd]:checked")].map((x) => +x.value),
+      }, "Профіль збережено", btn);
+    }
+    if (f.dataset.form === "weight") {
+      if (!el.weight_kg.value.trim()) return toast("Вкажи вагу", true);
+      return call(`/profiles/${pid}/weights`, "POST", { weight_kg: el.weight_kg.value.trim(), measured_on: el.measured_on.value || null }, "Вагу додано", btn);
+    }
+    if (f.dataset.form === "constraint") {
+      if (!el.text.value.trim()) return toast("Опиши особливість", true);
+      return call(`/profiles/${pid}/constraints`, "POST", { kind: el.kind.value, text: el.text.value }, "Додано", btn);
+    }
+    if (f.dataset.form === "new") {
+      if (!el.name.value.trim()) return toast("Вкажи ім'я", true);
+      return call("/profiles", "POST", { name: el.name.value, mode: el.mode.value, sex: el.sex.value || null }, "Додано", btn);
+    }
+  });
+  $("#list").onclick = (e) => {
+    const w = e.target.closest("[data-delw]");
+    if (w && confirm("Видалити цей запис ваги?")) return call("/weights/" + w.dataset.delw, "DELETE", null, "Запис видалено");
+    const c = e.target.closest("[data-delc]");
+    if (c && confirm("Видалити цю особливість?")) return call("/constraints/" + c.dataset.delc, "DELETE", null, "Видалено");
+  };
 }
 
 // ---------- undo (10 секунд) ----------
