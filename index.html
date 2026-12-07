@@ -303,6 +303,22 @@ html.sheet-open .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .mp-weeks { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 4px 12px; }
 .mp-msg { font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
 .mp-msg b { color: var(--ink-2); }
+.mp-dish.ed { cursor: pointer; }
+.mp-dish.ed:hover { text-decoration: underline dotted; }
+.mp-wish { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.mp-wish:first-child { border-top: 0; }
+.mp-wish .t { flex: 1; }
+.nj-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.nj-tbl th, .nj-tbl td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.nj-tbl th:first-child, .nj-tbl td:first-child { text-align: left; }
+.nj-tbl td.lo { color: var(--warn); } .nj-tbl td.hi { color: var(--gold); } .nj-tbl tr.sel td { background: var(--accent-soft); }
+.nj-wrap { overflow-x: auto; }
+.nj-meal { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.nj-meal:first-child { border-top: 0; }
+.nj-meal .h { display: flex; gap: 8px; align-items: baseline; }
+.nj-meal .h b { flex: 1; }
+.nj-meal .it { font-size: 12px; color: var(--ink-3); }
+.nj-spark { display: block; width: 100%; height: 46px; }
 .nut-hist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .nut-con { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
 .nut-con-t { flex: 1; overflow-wrap: anywhere; }
@@ -421,7 +437,7 @@ async function logout(silent = false) {
 
 // ---------- головний екран ----------
 const VIEWS = [["today", "Сьогодні"], ["my", "Мої задачі"], ["family", "Сімейні"], ["done", "Готово"], ["search", "Пошук"]];
-const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "nutrition" ? "Харчування · профілі" : v === "mealplan" ? "Харчування · план тижня" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
+const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "nutrition" ? "Харчування · профілі" : v === "mealplan" ? "Харчування · план тижня" : v === "nutjournal" ? "Харчування · журнал" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
 
 function renderShell() {
   const t = state.today;
@@ -496,7 +512,7 @@ function renderTabs() {
   $("#navbar").classList.toggle("hidden", home);
   $("#navTitle").textContent = viewTitle(state.view);
   $("#navSettings").classList.toggle("hidden", !(isList || state.view === "topic"));
-  const noQuick = isList || ["settings", "search", "done", "nutrition", "mealplan"].includes(state.view);
+  const noQuick = isList || ["settings", "search", "done", "nutrition", "mealplan", "nutjournal"].includes(state.view);
   $("#quick").classList.toggle("hidden", noQuick);
   $("#hint").classList.toggle("hidden", noQuick);
   if (!noQuick) { const c = quickCtx(); $("#quickInput").placeholder = c.ph; $("#hint").textContent = c.hint; }
@@ -526,6 +542,7 @@ async function loadList() {
   if (view === "topic") return loadTopicView();
   if (view === "nutrition") return loadNutrition();
   if (view === "mealplan") return loadMealPlan();
+  if (view === "nutjournal") return loadJournal();
   try {
     const d = await api("/tasks?view=" + view);
     if (view !== state.view) return;
@@ -723,7 +740,7 @@ function renderHome() {
       <button class="tile add" data-new="tasks">＋ Новий топік</button>
     </div>
     ${state.me.role === "admin" ? `<div class="home-h">Харчування</div>
-    <div class="tiles">${tile("nut", "📅", "План харчування", null, "меню тижня, затвердження, зміни", 'data-go="mealplan"')}${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}</div>` : ""}
+    <div class="tiles">${tile("nut", "📅", "План харчування", null, "меню тижня, затвердження, зміни", 'data-go="mealplan"')}${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}${tile("nut", "📒", "Журнал харчування", null, "записи, статистика, вага, витрати", 'data-go="nutjournal"')}</div>` : ""}
     `;
   $("#list").onclick = (e) => {
     const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
@@ -1103,7 +1120,7 @@ function renderMealPlan() {
       <div class="hint" style="margin-bottom:12px">Плану на тиждень ${wLabel(d.week)} ще немає. Автоматично план складається щосуботи о 10:00.</div>
       ${d.week >= d.current_week ? `<button class="btn" data-mpgen="${d.week}">Скласти план зараз</button>
       <div class="hint" style="margin-top:8px">Займе 1–3 хвилини (≈ $0.10). Коли буде готово, план прийде тобі в Telegram і з'явиться тут.</div>` : ""}
-    </div></div>`;
+    </div></div>` + mpWishesHtml(d);
     return bindMealPlan();
   }
   const issues = p.check_report?.issues ?? [];
@@ -1127,13 +1144,14 @@ function renderMealPlan() {
       <div class="nut-inline" style="margin-top:8px"><button class="btn" type="submit">Змінити</button><span class="hint">Дієтолог перебалансує решту тижня, щоб усе лишалось повноцінним. До хвилини.</span></div>
       ${d.messages.length ? `<div style="margin-top:10px">${d.messages.map((m) => `<div class="mp-msg"><b>${m.role === "assistant" ? "Дієтолог" : h(m.author ?? "Запит")}:</b> ${h(m.text)}</div>`).join("")}</div>` : ""}
     </form></div>` : ""}
-    <div class="section"><h3>Дні</h3><div class="list">
+    ${mpWishesHtml(d)}
+    <div class="section"><h3>Дні${editable ? ` <span class="hint" style="text-transform:none;font-weight:400">· натисни на страву, щоб замінити</span>` : ""}</h3><div class="list">
       ${days.map((day) => `<div class="mp-day"><div class="mp-day-h ${day === d.today ? "today" : ""}">${WDN[wd(day)]} ${ddmm(day)}${day === d.today ? " · сьогодні" : ""}</div>
         ${d.slots.filter((x) => x.day === day).map((x) => {
           const school = d.members.filter((m) => x.meal === "lunch" && !x.for_people.includes(m.id)).map((m) => m.name);
           const por = x.portions.map((q) => `${h(name(q.person_id))} ${q.grams} г`).join(", ");
           return `<div class="mp-slot"><div class="mp-meal">${MP_MEAL[x.meal] ?? x.meal}</div>
-            <div class="mp-dish">${h(x.dish_name)}${x.leftover ? ` <span class="chip">готове</span>` : x.prep_minutes >= 15 && (x.meal === "lunch" || x.meal === "dinner") ? ` <span class="chip">${x.prep_minutes} хв</span>` : ""}</div>
+            <div class="mp-dish ${editable && x.day >= d.today ? "ed" : ""}" data-slot="${x.id}">${h(x.dish_name)}${x.leftover ? ` <span class="chip">готове</span>` : x.prep_minutes >= 15 && (x.meal === "lunch" || x.meal === "dinner") ? ` <span class="chip">${x.prep_minutes} хв</span>` : ""}</div>
             ${x.description ? `<div class="mp-desc">${h(x.description)}</div>` : ""}
             ${x.alt_for.map((a) => `<div class="mp-alt">↳ ${h(name(a.person_id))}: ${h(a.dish_name)}</div>`).join("")}
             ${x.prep_note ? `<div class="mp-prep">📝 ${h(x.prep_note)}</div>` : ""}
@@ -1158,7 +1176,25 @@ function bindMealPlan() {
       state.mealplan = r; renderMealPlan(); toast(r.reply || "План змінено");
     } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Змінити"; }
   };
+  const wf = $("#list").querySelector("form[data-form=wish]");
+  if (wf) wf.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!wf.elements.text.value.trim()) return toast("Напиши страву", true);
+    try { state.mealplan = await napi("/wishes", { method: "POST", body: { person_id: wf.elements.person_id.value, text: wf.elements.text.value, week: d.week } }); renderMealPlan(); toast("Побажання записано"); }
+    catch (er) { toast(er.message, true); }
+  };
   $("#list").onclick = async (e) => {
+    const cellEl = e.target.closest(".mp-dish.ed"); if (cellEl) return mpEditCell(cellEl);
+    const wd_ = e.target.closest("[data-wd]");
+    if (wd_) { try { await napi("/wishes/" + wd_.dataset.wd, { method: "DELETE" }); loadMealPlan(d.week); } catch (er) { toast(er.message, true); } return; }
+    const wa = e.target.closest("[data-wa],[data-wr]");
+    if (wa) {
+      const accept = !!wa.dataset.wa; wa.disabled = true;
+      if (accept) toast("Додаю в меню… до хвилини ⏳");
+      try { const r = await napi(`/wishes/${wa.dataset.wa ?? wa.dataset.wr}/answer`, { method: "POST", body: { accept } }); toast(r.reply || (accept ? "Додано в меню" : "Перенесено на наступний тиждень")); loadMealPlan(d.week); }
+      catch (er) { toast(er.message, true); wa.disabled = false; }
+      return;
+    }
     const w = e.target.closest("[data-mpw]"); if (w) { $("#list").innerHTML = `<div class="loading">Завантаження…</div>`; return loadMealPlan(w.dataset.mpw); }
     const ok = e.target.closest("[data-mpok]");
     if (ok) {
@@ -1175,6 +1211,105 @@ function bindMealPlan() {
       try { await napi("/plan/generate", { method: "POST", body: { week: g.dataset.mpgen } }); toast("Складаю план… прийде в Telegram за 1–3 хв"); setTimeout(() => state.view === "mealplan" && loadMealPlan(g.dataset.mpgen), 4000); }
       catch (e) { toast(e.message, true); g.disabled = false; }
     }
+  };
+}
+
+
+// ---------- побажання й редагування клітинок плану ----------
+function mpWishesHtml(d) {
+  const ws = d.wishes ?? [];
+  const props = ws.filter((w) => w.status === "proposal"), next = ws.filter((w) => w.status !== "proposal");
+  return `<div class="section"><h3>Побажання на наступний тиждень</h3><div class="list nut-body">
+    ${props.length ? `<div class="nut-sub-h" style="margin-bottom:4px">Пропозиції на цей тиждень (чекають рішення):</div>${props.map((w) => `<div class="mp-wish"><span class="t"><b>${h(w.person)}</b>: ${h(w.text)}</span>
+      <button class="mini" data-wa="${w.id}">✅ Додати</button><button class="mini" data-wr="${w.id}" title="На наступний тиждень">➡️</button><button class="nut-x" data-wd="${w.id}" title="Прибрати">✕</button></div>`).join("")}` : ""}
+    ${next.length ? next.map((w) => `<div class="mp-wish"><span class="t"><b>${h(w.person)}</b>: ${h(w.text)}${w.author && w.author !== w.person ? ` <span class="hint">· вніс(-ла) ${h(w.author)}</span>` : ""}</span><button class="nut-x" data-wd="${w.id}" title="Прибрати">✕</button></div>`).join("")
+      : `<div class="hint">Поки немає. Дієтолог врахує їх у суботньому плані.</div>`}
+    <form class="nut-inline" data-form="wish" autocomplete="off" style="margin-top:10px">
+      <select class="input" name="person_id">${d.members.map((m) => `<option value="${m.id}">${h(m.name)}</option>`).join("")}</select>
+      <input class="input" name="text" maxlength="300" placeholder="напр. сирники на сніданок у неділю" style="flex:1;min-width:180px">
+      <button class="mini" type="submit">Додати</button>
+    </form>
+    <div class="hint" style="margin-top:6px">Діти й дорослі додають побажання і в боті: «🍽 Їжа» → «💡 Хочу страву».</div>
+  </div></div>`;
+}
+
+async function mpEditCell(slotEl) {
+  const d = state.mealplan, x = d.slots.find((s) => s.id === slotEl.dataset.slot);
+  if (!x) return;
+  const nv = prompt(`${WDN[wd(x.day)]} ${ddmm(x.day)}, ${MP_MEAL[x.meal]}: на що замінити «${x.dish_name}»?\nДієтолог порахує порції й за потреби збалансує тиждень.`, "");
+  if (!nv || !nv.trim()) return;
+  toast("Змінюю… до хвилини ⏳");
+  try {
+    const r = await napi(`/plan/${d.plan.id}/revise`, { method: "POST", body: { text: `${WDN[wd(x.day)]} ${ddmm(x.day)} (${x.day}), ${x.meal}: заміни «${x.dish_name}» на «${nv.trim()}». Решту не змінюй, хіба що потрібно для повноцінності тижня.` } });
+    state.mealplan = r; renderMealPlan(); toast(r.reply || "Змінено");
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------- журнал харчування (лише адміни) ----------
+async function loadJournal(date) {
+  try {
+    const r = await napi(date ? "/journal/" + date : "/journal");
+    if (state.view !== "nutjournal") return;
+    state.journal = r; renderJournal();
+  } catch (e) { $("#list").innerHTML = `<div class="hint" style="margin:8px 4px">${h(e.message)}</div>`; }
+}
+
+function spark(points) {
+  if (points.length < 2) return "";
+  const xs = points.map((p) => Date.parse(p.day)), ys = points.map((p) => p.kg);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) - 0.5, y1 = Math.max(...ys) + 0.5;
+  const pt = (p) => `${((Date.parse(p.day) - x0) / Math.max(1, x1 - x0) * 296 + 2).toFixed(1)},${(44 - (p.kg - y0) / (y1 - y0) * 40).toFixed(1)}`;
+  return `<svg class="nj-spark" viewBox="0 0 300 46" preserveAspectRatio="none"><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${points.map(pt).join(" ")}"/>${points.map((p) => `<circle cx="${pt(p).split(",")[0]}" cy="${pt(p).split(",")[1]}" r="2.5" fill="var(--accent)"/>`).join("")}</svg>`;
+}
+
+function renderJournal() {
+  const j = state.journal, name = (id) => j.people.find((p) => p.id === id)?.name ?? "?";
+  const days = []; for (let d = j.from; d <= j.date; d = addDaysIso(d, 1)) days.push(d);
+  const cell = (p, d) => {
+    const t = j.totals.find((x) => x.person_id === p.id && x.day === d);
+    if (!t) return `<td class="hint">—</td>`;
+    const r = p.kcal ? t.kcal / p.kcal : null;
+    return `<td class="${r !== null && p.mode === "child" && r < 0.8 ? "lo" : r !== null && p.mode === "adult" && r > 1.1 ? "hi" : ""}" title="Б ${Math.round(t.p)} · Ж ${Math.round(t.f)} · В ${Math.round(t.c)} · прийомів ${t.meals}${t.provisional ? ` · попередніх ${t.provisional}` : ""}">${t.kcal}</td>`;
+  };
+  const REASON = { low_confidence: "невпевнено", ai_estimate: "оцінка AI", big_correction: "велике виправлення", not_confirmed: "не підтверджено", child_portion: "порція дитини", recipe_ingredient: "інгредієнт рецепта", error: "помилка" };
+  const sp = j.spend;
+  $("#list").innerHTML = `
+    <div class="mp-weeks"><button class="mini" data-njd="${addDaysIso(j.date, -1)}">‹</button><input class="input" type="date" id="njDate" value="${j.date}" max="${state.today}" style="width:auto"><button class="mini" data-njd="${addDaysIso(j.date, 1)}" ${j.date >= state.today ? "disabled" : ""}>›</button></div>
+    <div class="section"><h3>Калорії за 14 днів</h3><div class="list nut-body nj-wrap">
+      <table class="nj-tbl"><tr><th>День</th>${j.people.map((p) => `<th>${h(p.name)}</th>`).join("")}</tr>
+      ${days.slice().reverse().map((d) => `<tr class="${d === j.date ? "sel" : ""}"><td><a href="#" data-njd="${d}">${WDN[wd(d)]} ${ddmm(d)}</a></td>${j.people.map((p) => cell(p, d)).join("")}</tr>`).join("")}
+      <tr><td><b>Норма</b></td>${j.people.map((p) => `<td><b>${p.kcal ?? "—"}</b></td>`).join("")}</tr></table>
+      <div class="hint" style="margin-top:6px">Записане за день, ккал (школа не враховується). Помаранчевим — дитина нижче 80% норми; жовтим — дорослий вище 110%.</div>
+    </div></div>
+    <div class="section"><h3>Записи за ${WDN[wd(j.date)]} ${ddmm(j.date)}</h3><div class="list nut-body">
+      ${j.meals.length ? j.meals.map((m) => `<div class="nj-meal"><div class="h"><span class="hint">${m.time}</span><b>${h(name(m.person_id))}</b><span>${m.kcal} ккал${m.status !== "confirmed" ? ` <span class="chip rem">${m.status === "provisional" ? "попередній" : "не підтверджено"}</span>` : ""}</span><button class="nut-x" data-njc="${m.id}" title="Скасувати запис">✕</button></div>
+        <div class="it">${(m.items ?? []).map((i) => `${h(i.name)} ${Math.round(i.grams)} г · ${i.source === "ai_estimate" ? "≈" : ""}${i.kcal}`).join("; ")}${m.input_text ? ` · «${h(m.input_text.slice(0, 80))}»` : m.input_type === "photo" ? " · фото" : ""}${m.entered_by && m.entered_by !== name(m.person_id) ? ` · вніс(-ла) ${h(m.entered_by)}` : ""}</div></div>`).join("")
+        : `<div class="hint">Записів немає.</div>`}
+    </div></div>
+    <div class="section"><h3>Вага за 4 місяці</h3><div class="list nut-body">
+      ${j.people.map((p) => { const w = j.weights.filter((x) => x.person_id === p.id); return `<div class="nut-sub-h"><b>${h(p.name)}</b>${w.length ? `: ${w.at(-1).kg} кг · ${ddmm(w.at(-1).day)}${w.length > 1 ? ` · зміна ${(w.at(-1).kg - w[0].kg >= 0 ? "+" : "")}${(w.at(-1).kg - w[0].kg).toFixed(1)} кг з ${ddmm(w[0].day)}` : ""}` : " — зважувань ще немає"}</div>${spark(w)}`; }).join("")}
+      <div class="hint">Вагу вносять у боті («вага 78.4», дітей — /for Ім'я вага …) або в «Профілях харчування».</div>
+    </div></div>
+    <div class="section"><h3>Нотатки для перевірки (${j.notes.length})</h3><div class="list nut-body">
+      ${j.notes.length ? j.notes.map((n) => `<div class="mp-wish"><span class="chip">${h(REASON[n.reason] ?? n.reason)}</span><span class="t">${n.person ? `<b>${h(n.person)}</b>: ` : ""}${h(n.suggestion ?? "")}</span><button class="mini" data-njn="${n.id}" title="Перевірено">✓</button></div>`).join("") : `<div class="hint">Усе перевірено.</div>`}
+    </div></div>
+    <div class="section"><h3>Сімейні рецепти (${j.recipes.length})</h3><div class="list nut-body">
+      ${j.recipes.length ? j.recipes.map((r) => `<div class="mp-wish"><span class="t"><b>${h(r.name_uk)}</b>${r.aliases?.length ? ` <span class="hint">(${h(r.aliases.join(", "))})</span>` : ""}</span><span class="hint">${r.kcal_100g ? `${Math.round(r.kcal_100g)} ккал/100 г` : ""}${r.serving_g ? ` · порція ${Math.round(r.serving_g)} г` : ""}</span></div>`).join("") : `<div class="hint">Поки немає. Додати рецепт — у боті «🍽 Їжа» → «📖 Рецепт».</div>`}
+    </div></div>
+    <div class="section"><h3>Витрати на AI цього місяця</h3><div class="list nut-body">
+      <div style="margin-bottom:8px"><b>$${sp.total.toFixed(2)}</b> з $${sp.budget} · розпізнавання їжі $${sp.recognition.toFixed(2)} · плани $${sp.planning.toFixed(2)}</div>
+      <form class="nut-inline" data-form="budget" autocomplete="off"><span class="hint">Ліміт на місяць, $</span><input class="input" name="usd" inputmode="decimal" value="${sp.budget}" style="width:80px"><button class="mini" type="submit">Зберегти</button></form>
+      <div class="hint" style="margin-top:6px">На 80% і 100% ліміту адміни отримують повідомлення в боті.</div>
+    </div></div>`;
+  $("#njDate").onchange = (e) => e.target.value && loadJournal(e.target.value);
+  const bf = $("#list").querySelector("form[data-form=budget]");
+  bf.onsubmit = async (e) => { e.preventDefault(); try { await napi("/budget", { method: "POST", body: { usd: bf.elements.usd.value } }); toast("Ліміт збережено"); loadJournal(j.date); } catch (er) { toast(er.message, true); } };
+  $("#list").onclick = async (e) => {
+    const d = e.target.closest("[data-njd]"); if (d) { e.preventDefault(); return loadJournal(d.dataset.njd); }
+    const c = e.target.closest("[data-njc]");
+    if (c && confirm("Скасувати цей запис їжі?")) { try { state.journal = await napi(`/meals/${c.dataset.njc}/cancel`, { method: "POST" }); renderJournal(); toast("Запис скасовано"); } catch (er) { toast(er.message, true); } return; }
+    const n = e.target.closest("[data-njn]");
+    if (n) { try { await napi("/notes/" + n.dataset.njn, { method: "PATCH", body: { status: "fixed" } }); n.closest(".mp-wish").remove(); } catch (er) { toast(er.message, true); } }
   };
 }
 
@@ -1796,7 +1931,11 @@ async function boot() {
   try {
     const me = await api("/me");
     state.me = me.member; state.members = me.members; state.today = me.today;
-    renderShell(); renderTabs(); await loadTopics(); await loadList();
+    renderShell(); renderTabs(); await loadTopics();
+    // прямий перехід: ?view=mealplan або Telegram startapp=mealplan
+    const startView = new URLSearchParams(location.search).get("view") || TG?.initDataUnsafe?.start_param || location.hash.slice(1);
+    if (["mealplan", "nutrition", "nutjournal"].includes(startView) && state.me.role === "admin") go(startView);
+    else await loadList();
   } catch (e) { if (state.token) toast(e.message, true); }
 }
 
