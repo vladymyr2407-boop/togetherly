@@ -986,6 +986,14 @@ function nPersonCard(p) {
         ${p.weights.length ? `<div class="nut-hist">${p.weights.slice(0, 8).map((x) => `<span class="chip">${fmtDate(x.measured_on)} · ${x.weight_kg} кг <button class="nut-x" data-delw="${x.id}" title="Видалити">✕</button></span>`).join("")}</div>` : ""}
       </div>
       <div class="nut-sub">
+        <div class="nut-sub-h">Норма на день: ${p.norm ? `<b>${p.norm.kcal} ккал</b> · затверджено з ${fmtDate(p.norm.valid_from)}` : "<b>ще не затверджено</b>"}${p.formula ? ` · за формулою ${p.formula.kcal} ккал <span class="hint">(${h(p.formula.method)})</span>` : " · для формули бракує даних профілю"}</div>
+        <form class="nut-inline" data-form="norm" autocomplete="off">
+          ${p.formula && (!p.norm || p.norm.kcal !== p.formula.kcal) ? `<button class="mini" type="button" data-normf="${p.formula.kcal}">Затвердити ${p.formula.kcal}</button>` : ""}
+          <input class="input" name="kcal" inputmode="numeric" placeholder="своя норма, ккал" style="width:150px">
+          <button class="mini" type="submit">Зберегти</button>
+        </form>
+      </div>
+      <div class="nut-sub">
         <div class="nut-sub-h">Особливості харчування</div>
         ${p.constraints.map((c) => `<div class="nut-con"><span class="chip">${h(N_KIND.find(([k]) => k === c.kind)?.[1] ?? c.kind)}</span><span class="nut-con-t">${h(c.text)}</span><button class="nut-x" data-delc="${c.id}" title="Видалити">✕</button></div>`).join("")}
         <form class="nut-inline" data-form="constraint" autocomplete="off">
@@ -1031,6 +1039,10 @@ function renderNutrition() {
       if (!el.weight_kg.value.trim()) return toast("Вкажи вагу", true);
       return call(`/profiles/${pid}/weights`, "POST", { weight_kg: el.weight_kg.value.trim(), measured_on: el.measured_on.value || null }, "Вагу додано", btn);
     }
+    if (f.dataset.form === "norm") {
+      if (!el.kcal.value.trim()) return toast("Вкажи норму в ккал", true);
+      return call(`/profiles/${pid}/norm`, "POST", { kcal: el.kcal.value.trim(), source: "manual" }, "Норму збережено", btn);
+    }
     if (f.dataset.form === "constraint") {
       if (!el.text.value.trim()) return toast("Опиши особливість", true);
       return call(`/profiles/${pid}/constraints`, "POST", { kind: el.kind.value, text: el.text.value }, "Додано", btn);
@@ -1043,6 +1055,8 @@ function renderNutrition() {
   $("#list").onclick = (e) => {
     const w = e.target.closest("[data-delw]");
     if (w && confirm("Видалити цей запис ваги?")) return call("/weights/" + w.dataset.delw, "DELETE", null, "Запис видалено");
+    const nf = e.target.closest("[data-normf]");
+    if (nf) return call(`/profiles/${nf.closest("[data-pid]").dataset.pid}/norm`, "POST", { kcal: +nf.dataset.normf, source: "formula" }, "Норму затверджено");
     const c = e.target.closest("[data-delc]");
     if (c && confirm("Видалити цю особливість?")) return call("/constraints/" + c.dataset.delc, "DELETE", null, "Видалено");
   };
