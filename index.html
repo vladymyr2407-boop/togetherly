@@ -289,6 +289,20 @@ html.sheet-open .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .nut-sub { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
 .nut-sub-h { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
 .nut-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mp-day { border-top: 1px solid var(--line); padding: 10px 14px; }
+.mp-day:first-child { border-top: 0; }
+.mp-day-h { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-2); margin-bottom: 6px; }
+.mp-day-h.today { color: var(--accent); }
+.mp-slot { display: grid; grid-template-columns: 92px 1fr; gap: 2px 10px; padding: 5px 0; font-size: 14px; }
+.mp-meal { color: var(--ink-3); font-size: 12px; padding-top: 2px; }
+.mp-dish { font-weight: 600; }
+.mp-desc, .mp-por { grid-column: 2; font-size: 12px; color: var(--ink-3); }
+.mp-alt, .mp-prep { grid-column: 2; font-size: 12px; color: var(--gold); }
+.mp-issues { background: var(--gold-soft); color: var(--gold); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 0 0 12px; }
+.mp-issues ul { margin: 4px 0 0 16px; padding: 0; }
+.mp-weeks { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 4px 12px; }
+.mp-msg { font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.mp-msg b { color: var(--ink-2); }
 .nut-hist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .nut-con { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
 .nut-con-t { flex: 1; overflow-wrap: anywhere; }
@@ -407,7 +421,7 @@ async function logout(silent = false) {
 
 // ---------- головний екран ----------
 const VIEWS = [["today", "Сьогодні"], ["my", "Мої задачі"], ["family", "Сімейні"], ["done", "Готово"], ["search", "Пошук"]];
-const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "nutrition" ? "Харчування · профілі" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
+const viewTitle = (v) => v === "settings" ? "Налаштування" : v === "nutrition" ? "Харчування · профілі" : v === "mealplan" ? "Харчування · план тижня" : v === "list" || v === "topic" ? (state.list?.title ?? state.topics.find((t) => t.id === state.listId)?.title ?? "Список") : (VIEWS.find(([k]) => k === v)?.[1] ?? "");
 
 function renderShell() {
   const t = state.today;
@@ -482,7 +496,7 @@ function renderTabs() {
   $("#navbar").classList.toggle("hidden", home);
   $("#navTitle").textContent = viewTitle(state.view);
   $("#navSettings").classList.toggle("hidden", !(isList || state.view === "topic"));
-  const noQuick = isList || ["settings", "search", "done", "nutrition"].includes(state.view);
+  const noQuick = isList || ["settings", "search", "done", "nutrition", "mealplan"].includes(state.view);
   $("#quick").classList.toggle("hidden", noQuick);
   $("#hint").classList.toggle("hidden", noQuick);
   if (!noQuick) { const c = quickCtx(); $("#quickInput").placeholder = c.ph; $("#hint").textContent = c.hint; }
@@ -511,6 +525,7 @@ async function loadList() {
   if (view === "search") return renderSearch();
   if (view === "topic") return loadTopicView();
   if (view === "nutrition") return loadNutrition();
+  if (view === "mealplan") return loadMealPlan();
   try {
     const d = await api("/tasks?view=" + view);
     if (view !== state.view) return;
@@ -708,7 +723,7 @@ function renderHome() {
       <button class="tile add" data-new="tasks">＋ Новий топік</button>
     </div>
     ${state.me.role === "admin" ? `<div class="home-h">Харчування</div>
-    <div class="tiles">${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}</div>` : ""}
+    <div class="tiles">${tile("nut", "📅", "План харчування", null, "меню тижня, затвердження, зміни", 'data-go="mealplan"')}${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}</div>` : ""}
     `;
   $("#list").onclick = (e) => {
     const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
@@ -1059,6 +1074,107 @@ function renderNutrition() {
     if (nf) return call(`/profiles/${nf.closest("[data-pid]").dataset.pid}/norm`, "POST", { kcal: +nf.dataset.normf, source: "formula" }, "Норму затверджено");
     const c = e.target.closest("[data-delc]");
     if (c && confirm("Видалити цю особливість?")) return call("/constraints/" + c.dataset.delc, "DELETE", null, "Видалено");
+  };
+}
+
+
+// ---------- план харчування на тиждень (лише адміни) ----------
+const MP_MEAL = { breakfast: "🍳 Сніданок", snack1: "🍏 Перекус", lunch: "🍲 Обід", snack2: "🥪 Полуденок", dinner: "🍽 Вечеря" };
+const MP_STATUS = { approved: "✅ затверджено", discussion: "на обговоренні", draft: "чернетка", generating: "⏳ складається" };
+const ddmm = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+const addDaysIso = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+async function loadMealPlan(week) {
+  try {
+    const r = await napi(week ? "/plan/week/" + week : "/plan");
+    if (state.view !== "mealplan") return;
+    state.mealplan = r; renderMealPlan();
+  } catch (e) { $("#list").innerHTML = `<div class="hint" style="margin:8px 4px">${h(e.message)}</div>`; }
+}
+
+function renderMealPlan() {
+  const d = state.mealplan, p = d.plan;
+  const name = (id) => d.members.find((m) => m.id === id)?.name ?? "?";
+  const weeks = [...new Set([d.current_week, d.next_week, ...d.weeks.map((w) => w.week_start)])].sort();
+  const wLabel = (w) => `${ddmm(w)}–${ddmm(addDaysIso(w, 6))}${w === d.current_week ? " · цей" : w === d.next_week ? " · наступний" : ""}`;
+  const head = `<div class="mp-weeks">${weeks.map((w) => `<button class="mini ${w === d.week ? "on" : ""}" data-mpw="${w}">${wLabel(w)}</button>`).join("")}</div>`;
+  if (!p) {
+    $("#list").innerHTML = head + `<div class="section"><div class="list nut-body">
+      <div class="hint" style="margin-bottom:12px">Плану на тиждень ${wLabel(d.week)} ще немає. Автоматично план складається щосуботи о 10:00.</div>
+      ${d.week >= d.current_week ? `<button class="btn" data-mpgen="${d.week}">Скласти план зараз</button>
+      <div class="hint" style="margin-top:8px">Займе 1–3 хвилини (≈ $0.10). Коли буде готово, план прийде тобі в Telegram і з'явиться тут.</div>` : ""}
+    </div></div>`;
+    return bindMealPlan();
+  }
+  const issues = p.check_report?.issues ?? [];
+  const days = [...new Set(d.slots.map((x) => x.day))];
+  const norms = d.members.map((m) => `${h(m.name)} ${m.kcal ?? "?"}${m.approved ? "" : "*"}`).join(" · ");
+  const editable = p.status !== "generating" && addDaysIso(d.week, 6) >= d.today;
+  $("#list").innerHTML = head + `
+    <div class="section"><h3>Меню ${wLabel(d.week)} <span class="chip ${p.status === "approved" ? "fam" : "rem"}">${MP_STATUS[p.status] ?? p.status}</span><span class="chip">версія ${p.version}</span></h3>
+      <div class="list nut-body">
+        ${p.summary ? `<div style="margin-bottom:12px">${h(p.summary)}</div>` : ""}
+        ${issues.length ? `<div class="mp-issues">⚠️ Що варто доопрацювати:<ul>${issues.slice(0, 8).map((i) => `<li>${h(i)}</li>`).join("")}</ul></div>` : ""}
+        <div class="nut-inline">
+          ${p.status !== "approved" && p.status !== "generating" ? `<button class="btn" data-mpok="${p.id}">✅ Затвердити й надіслати всім</button>` : ""}
+          ${p.status === "approved" ? `<span class="hint">Затверджено${p.approved_by_name ? ` · ${h(p.approved_by_name)}` : ""}${p.approved_at ? ` · ${fmtDate(p.approved_at.slice(0, 10))}` : ""}. Щодня о 18:00 усім іде меню на завтра.</span>` : ""}
+          ${editable && p.status !== "approved" ? `<button class="mini" data-mpgen="${d.week}">🔁 Скласти заново</button>` : ""}
+        </div>
+      </div>
+    </div>
+    ${editable ? `<div class="section"><h3>Змінити план</h3><form class="list nut-body" data-form="mprev" autocomplete="off">
+      <textarea class="input" name="text" rows="2" maxlength="1000" style="width:100%;resize:vertical" placeholder="Як дієтологу: «у середу без риби, хочемо плов», «більше супів», «Ніці на перекус не йогурт»"></textarea>
+      <div class="nut-inline" style="margin-top:8px"><button class="btn" type="submit">Змінити</button><span class="hint">Дієтолог перебалансує решту тижня, щоб усе лишалось повноцінним. До хвилини.</span></div>
+      ${d.messages.length ? `<div style="margin-top:10px">${d.messages.map((m) => `<div class="mp-msg"><b>${m.role === "assistant" ? "Дієтолог" : h(m.author ?? "Запит")}:</b> ${h(m.text)}</div>`).join("")}</div>` : ""}
+    </form></div>` : ""}
+    <div class="section"><h3>Дні</h3><div class="list">
+      ${days.map((day) => `<div class="mp-day"><div class="mp-day-h ${day === d.today ? "today" : ""}">${WDN[wd(day)]} ${ddmm(day)}${day === d.today ? " · сьогодні" : ""}</div>
+        ${d.slots.filter((x) => x.day === day).map((x) => {
+          const school = d.members.filter((m) => x.meal === "lunch" && !x.for_people.includes(m.id)).map((m) => m.name);
+          const por = x.portions.map((q) => `${h(name(q.person_id))} ${q.grams} г`).join(", ");
+          return `<div class="mp-slot"><div class="mp-meal">${MP_MEAL[x.meal] ?? x.meal}</div>
+            <div class="mp-dish">${h(x.dish_name)}${x.leftover ? ` <span class="chip">готове</span>` : x.prep_minutes >= 15 && (x.meal === "lunch" || x.meal === "dinner") ? ` <span class="chip">${x.prep_minutes} хв</span>` : ""}</div>
+            ${x.description ? `<div class="mp-desc">${h(x.description)}</div>` : ""}
+            ${x.alt_for.map((a) => `<div class="mp-alt">↳ ${h(name(a.person_id))}: ${h(a.dish_name)}</div>`).join("")}
+            ${x.prep_note ? `<div class="mp-prep">📝 ${h(x.prep_note)}</div>` : ""}
+            ${por ? `<div class="mp-por">Порції: ${por}${school.length ? ` · ${h(school.join(", "))} — у школі` : ""}</div>` : ""}
+          </div>`;
+        }).join("")}</div>`).join("")}
+    </div></div>
+    <div class="hint" style="margin:0 4px 16px">Норми, ккал/день: ${norms}${d.members.some((m) => !m.approved) ? " · * за формулою, ще не затверджено (Профілі харчування)" : ""}</div>`;
+  bindMealPlan();
+}
+
+function bindMealPlan() {
+  const d = state.mealplan;
+  const f = $("#list").querySelector("form[data-form=mprev]");
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const text = f.elements.text.value.trim(), btn = f.querySelector("button[type=submit]");
+    if (!text) return toast("Напиши, що змінити", true);
+    btn.disabled = true; btn.textContent = "Думаю… ⏳";
+    try {
+      const r = await napi(`/plan/${d.plan.id}/revise`, { method: "POST", body: { text } });
+      state.mealplan = r; renderMealPlan(); toast(r.reply || "План змінено");
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Змінити"; }
+  };
+  $("#list").onclick = async (e) => {
+    const w = e.target.closest("[data-mpw]"); if (w) { $("#list").innerHTML = `<div class="loading">Завантаження…</div>`; return loadMealPlan(w.dataset.mpw); }
+    const ok = e.target.closest("[data-mpok]");
+    if (ok) {
+      if (!confirm("Затвердити план? Кожен отримає меню тижня в Telegram.")) return;
+      ok.disabled = true;
+      try { const r = await napi(`/plan/${ok.dataset.mpok}/approve`, { method: "POST" }); state.mealplan = r; renderMealPlan(); toast("План затверджено й надіслано"); }
+      catch (e) { toast(e.message, true); ok.disabled = false; }
+      return;
+    }
+    const g = e.target.closest("[data-mpgen]");
+    if (g) {
+      if (d.plan && !confirm("Скласти новий варіант плану? Поточний незатверджений варіант буде замінено.")) return;
+      g.disabled = true;
+      try { await napi("/plan/generate", { method: "POST", body: { week: g.dataset.mpgen } }); toast("Складаю план… прийде в Telegram за 1–3 хв"); setTimeout(() => state.view === "mealplan" && loadMealPlan(g.dataset.mpgen), 4000); }
+      catch (e) { toast(e.message, true); g.disabled = false; }
+    }
   };
 }
 
