@@ -542,7 +542,7 @@ async function loadList() {
   if (view === "topic") return loadTopicView();
   if (view === "nutrition") return loadNutrition();
   if (view === "mealplan") return loadMealPlan();
-  if (view === "nutjournal") return loadJournal();
+  if (view === "nutjournal") return go("mealplan");
   try {
     const d = await api("/tasks?view=" + view);
     if (view !== state.view) return;
@@ -740,7 +740,7 @@ function renderHome() {
       <button class="tile add" data-new="tasks">＋ Новий топік</button>
     </div>
     ${state.me.role === "admin" ? `<div class="home-h">Харчування</div>
-    <div class="tiles">${tile("nut", "📅", "План харчування", null, "меню тижня, затвердження, зміни", 'data-go="mealplan"')}${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}${tile("nut", "📒", "Журнал харчування", null, "записи, статистика, вага, витрати", 'data-go="nutjournal"')}</div>` : ""}
+    <div class="tiles">${tile("nut", "📅", "План харчування", null, "меню тижня, затвердження, зміни", 'data-go="mealplan"')}${tile("nut", "🍽", "Профілі харчування", null, "дані для норм і плану", 'data-go="nutrition"')}</div>` : ""}
     `;
   $("#list").onclick = (e) => {
     const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
@@ -1009,13 +1009,13 @@ function nPersonCard(p) {
         <div class="wide"><button class="btn" type="submit">Зберегти профіль</button></div>
       </form>
       <div class="nut-sub">
-        <div class="nut-sub-h">Вага${w ? `: <b>${w.weight_kg} кг</b> · ${fmtDate(w.measured_on)}${bmi ? ` · ІМТ ${bmi}` : ""}` : ""}</div>
+        <div class="nut-sub-h">Вага для розрахунку норми${w ? `: <b>${w.weight_kg} кг</b> · ${fmtDate(w.measured_on)}${bmi ? ` · ІМТ ${bmi}` : ""}` : ""}</div>
         <form class="nut-inline" data-form="weight" autocomplete="off">
           <input class="input" name="weight_kg" inputmode="decimal" placeholder="кг" style="width:90px">
           <input class="input" type="date" name="measured_on" value="${state.today}" max="${state.today}">
           <button class="mini" type="submit">Додати</button>
         </form>
-        ${p.weights.length ? `<div class="nut-hist">${p.weights.slice(0, 8).map((x) => `<span class="chip">${fmtDate(x.measured_on)} · ${x.weight_kg} кг <button class="nut-x" data-delw="${x.id}" title="Видалити">✕</button></span>`).join("")}</div>` : ""}
+
       </div>
       <div class="nut-sub">
         <div class="nut-sub-h">Норма на день: ${p.norm ? `<b>${p.norm.kcal} ккал</b> · затверджено з ${fmtDate(p.norm.valid_from)}` : "<b>ще не затверджено</b>"}${p.formula ? ` · за формулою ${p.formula.kcal} ккал <span class="hint">(${h(p.formula.method)})</span>` : " · для формули бракує даних профілю"}</div>
